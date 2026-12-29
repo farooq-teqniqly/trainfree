@@ -61,6 +61,7 @@ import {
     validateImage,
 } from "./image-validation.js";
 import { versionStamp } from "./version.js";
+import { measureOperation } from "./metrics.js";
 
 // The Worker and Blazor client are the same origin in production ([assets] + main share
 // one deployment), so no request there ever carries a cross-origin Origin header and
@@ -121,10 +122,10 @@ function handleVersion(request, env) {
 // the identity service's own 401/403, which are never folded into this one -- see spec's
 // "Non-Administrator identities are rejected with 403"). Returns the resolved identity
 // so route handlers that need it (e.g. createProgram's owner) don't re-check.
-async function enforceAdministrator(request, env) {
-    const result = await checkIdentity(request, env);
-    if (!result.ok) {
-        return { response: new Response(null, { status: result.status }) };
+async function enforceAdministrator(request, env, caller) {
+    const result = await enforceAuthenticated(request, env, caller);
+    if (result.response) {
+        return result;
     }
     if (!isAdministrator(result.identity)) {
         return { response: jsonResponse({ error: "forbidden" }, 403) };
@@ -135,10 +136,14 @@ async function enforceAdministrator(request, env) {
 // Same as enforceAdministrator but admits any provisioned identity. Only for routes the
 // spec deliberately opens to the User role (GET /api/exercises/:id/image); the identity
 // service's own 401/403 are still relayed verbatim.
-async function enforceAuthenticated(request, env) {
+// caller, when given, receives the resolved userId for metrics.
+async function enforceAuthenticated(request, env, caller) {
     const result = await checkIdentity(request, env);
     if (!result.ok) {
         return { response: new Response(null, { status: result.status }) };
+    }
+    if (caller) {
+        caller.userId = result.identity.userId;
     }
     return { identity: result.identity };
 }
@@ -769,6 +774,43 @@ async function routePrograms(request, env, segments, identity) {
     return routeProgramResourceOrCollection(request, env, segments, identity);
 }
 
+// Every /api route except version and me. Kept as one function so fetch can measure all
+// of them in one place.
+async function routeData(request, env, segments, caller) {
+    // The image read is the one data route open to the User role (the workout app
+    // shows these images); every other route, including image PUT/DELETE, requires
+    // Administrator.
+    const isImageRead = request.method === "GET" && isExerciseImageRoute(segments);
+    const enforcement = isImageRead
+        ? await enforceAuthenticated(request, env, caller)
+        : await enforceAdministrator(request, env, caller);
+    if (enforcement.response) {
+        return withCors(enforcement.response, request);
+    }
+    const { identity } = enforcement;
+
+    if (segments[1] === "programs-tree") {
+        return routeProgramsTree(request, env, segments);
+    }
+
+    if (segments[1] === "phases") {
+        return routePhases(request, env, segments);
+    }
+
+    if (segments[1] === "exercises") {
+        return routeExercises(request, env, segments);
+    }
+
+    if (segments[1] === "programs") {
+        const response = await routePrograms(request, env, segments, identity);
+        if (response) {
+            return response;
+        }
+    }
+
+    return notFoundOrAssets(request, env);
+}
+
 export default {
     async fetch(request, env) {
         if (request.method === "OPTIONS") {
@@ -790,38 +832,9 @@ export default {
             return notFoundOrAssets(request, env);
         }
 
-        // The image read is the one data route open to the User role (the workout app
-        // shows these images); every other route, including image PUT/DELETE, requires
-        // Administrator.
-        const isImageRead = request.method === "GET" && isExerciseImageRoute(segments);
-        const enforcement = isImageRead
-            ? await enforceAuthenticated(request, env)
-            : await enforceAdministrator(request, env);
-        if (enforcement.response) {
-            return withCors(enforcement.response, request);
-        }
-        const { identity } = enforcement;
-
-        if (segments[1] === "programs-tree") {
-            return routeProgramsTree(request, env, segments);
-        }
-
-        if (segments[1] === "phases") {
-            return routePhases(request, env, segments);
-        }
-
-        if (segments[1] === "exercises") {
-            return routeExercises(request, env, segments);
-        }
-
-        if (segments[1] === "programs") {
-            const response = await routePrograms(request, env, segments, identity);
-            if (response) {
-                return response;
-            }
-        }
-
-        return notFoundOrAssets(request, env);
+        return measureOperation(request, env, segments, (caller) =>
+            routeData(request, env, segments, caller),
+        );
     },
 };
 
