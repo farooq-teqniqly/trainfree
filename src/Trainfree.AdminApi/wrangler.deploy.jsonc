@@ -4,7 +4,7 @@
     // the /api/* routes and the Trainfree.Admin Blazor static output under one name --
     // see CLAUDE.md's Project-specific rules for the per-app Worker architecture. Keep
     // in sync with wrangler.jsonc's `name`, `main`, `compatibility_date`,
-    // `d1_databases`, and `observability`.
+    // `d1_databases`, `analytics_engine_datasets`, and `observability`.
     "name": "trainfree-admin",
     "main": "src/index.js",
     // Pinned to match wrangler.jsonc -- see that file's comment for why.
@@ -36,6 +36,14 @@
         {
             "binding": "IMAGES",
             "bucket_name": "trainfree-exercise-images"
+        }
+    ],
+    // Domain operation metrics (see src/metrics.js). The dataset is created on first
+    // write. Data points are discarded in local development.
+    "analytics_engine_datasets": [
+        {
+            "binding": "METRICS",
+            "dataset": "trainfree_admin_metrics"
         }
     ],
     "observability": {

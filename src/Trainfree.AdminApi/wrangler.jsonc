@@ -51,6 +51,14 @@
             "bucket_name": "trainfree-exercise-images"
         }
     ],
+    // Domain operation metrics (see src/metrics.js). The dataset is created on first
+    // write. Data points are discarded in local development.
+    "analytics_engine_datasets": [
+        {
+            "binding": "METRICS",
+            "dataset": "trainfree_admin_metrics"
+        }
+    ],
     "observability": {
         "logs": {
             "enabled": true,

@@ -131,6 +131,64 @@ that fail before identity resolves (`401`, `403`, `404`, `503`) carry no `user.*
 `wrangler dev`), nothing is set and responses are unaffected. `session.id` is for
 observability only and is never used for authorization.
 
+## Metrics
+
+`trainfree-admin` writes domain operation metrics to the Workers Analytics Engine dataset
+`trainfree_admin_metrics`, bound as `METRICS` in both wrangler configs. Code:
+`src/Trainfree.AdminApi/src/metrics.js`.
+
+One data point per data route request. `/api/version`, `/api/me`, `OPTIONS`, static assets
+and `405` responses on a known path are not recorded. A `405` on an unmatched API path is
+recorded as `unknown`/`not_found`.
+
+| Column | Holds |
+| --- | --- |
+| `index1` (sampling key) | Resource and action |
+| `blob1` | Resource and action, e.g. `program.create`, `session.delete`, `exercise_image.upload`; `unknown` for an API request that matches no known action |
+| `blob2` | Outcome (see below) |
+| `blob3` | User id, the same value as the `user.id` trace attribute; empty when identity did not resolve |
+| `double1` | Milliseconds spent handling the request |
+
+| Response | Outcome |
+| --- | --- |
+| `200`, `201`, `204` | `ok` |
+| `400`, `413`, `415` | `invalid` |
+| `401`, `403` | `denied` |
+| `404` | `not_found` |
+| `409` | `conflict` |
+| `503`, uncaught exception | `error` |
+
+No names, email addresses or request bodies are written.
+
+**Unmatched requests:** filter on `unknown` to find them, not on the outcome. Once
+deployed, an unmatched `GET` falls through to the assets binding, which serves the app
+shell with `200`, so it records as `ok`.
+
+**Duration caveat:** Workers clocks advance only on I/O, so `double1` mostly reflects
+identity, D1 and R2 waits, not CPU time.
+
+Data points are kept for three months, and are discarded under `wrangler dev`. The free
+plan allows 100,000 data points written and 10,000 read queries a day.
+
+### Querying
+
+Send SQL to
+`https://api.cloudflare.com/client/v4/accounts/<account_id>/analytics_engine/sql` with a
+token that has **Account Analytics: Read**. Analytics Engine samples, so weight every
+aggregate by `_sample_interval` rather than using `count()` or `avg()`:
+
+```sql
+SELECT
+    blob1 AS action,
+    blob2 AS outcome,
+    sum(_sample_interval) AS requests,
+    sum(_sample_interval * double1) / sum(_sample_interval) AS avg_ms
+FROM trainfree_admin_metrics
+WHERE timestamp > NOW() - INTERVAL '1' DAY
+GROUP BY action, outcome
+ORDER BY action, outcome
+```
+
 ## Deploy stamping
 
 `deploy.yaml`'s `deploy` job (`trainfree-admin`) stamps the same value twice: once into
