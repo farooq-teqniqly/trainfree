@@ -140,3 +140,17 @@ conventions were chosen.
   "OpenSpec changes" section for the exact steps. This lives here rather than in
   `CLAUDE-baseline.md` because that file is synced from `claude-templates` and this rule
   is specific to this repo's pilot.
+
+## Agent skills
+
+### Issue tracker
+
+Issues live in GitHub Issues for this repo. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+The five default triage labels. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context. See `docs/agents/domain.md`.
