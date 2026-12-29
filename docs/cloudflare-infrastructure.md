@@ -137,8 +137,9 @@ observability only and is never used for authorization.
 `trainfree_admin_metrics`, bound as `METRICS` in both wrangler configs. Code:
 `src/Trainfree.AdminApi/src/metrics.js`.
 
-One data point per data route request. `/api/version`, `/api/me`, `OPTIONS`, `405`
-responses and static assets are not recorded.
+One data point per data route request. `/api/version`, `/api/me`, `OPTIONS`, static assets
+and `405` responses on a known path are not recorded. A `405` on an unmatched API path is
+recorded as `unknown`/`not_found`.
 
 | Column | Holds |
 | --- | --- |
