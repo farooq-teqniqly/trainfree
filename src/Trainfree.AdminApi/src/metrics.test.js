@@ -123,16 +123,12 @@ describe("domain operation metrics", () => {
     );
 
     it("records an uncaught exception as error and still propagates it", async () => {
-        const fakeEnv = metricsEnv({
-            DB: {
-                prepare() {
-                    throw new Error("d1 is down");
-                },
-            },
-        });
+        const fakeEnv = metricsEnv();
+        // Per-test isolated storage rolls the rename back.
+        await env.DB.exec("ALTER TABLE phases RENAME TO phases_unavailable");
 
         await expect(worker.fetch(request("GET", "/api/phases"), fakeEnv)).rejects.toThrow(
-            "d1 is down",
+            "no such table",
         );
 
         expect(dataPoints(fakeEnv)).toEqual([expectedPoint("phase.list", "error")]);
