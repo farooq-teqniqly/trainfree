@@ -46,14 +46,15 @@ const OUTCOMES = new Map([
     [415, "invalid"],
 ]);
 
-function actionFor(method, segments) {
+// Returns whether the path is a known route, and the action name for this method on it.
+function operationFor(method, segments) {
     const path = segments.slice(1);
     const match = OPERATIONS.find(
         ([pattern]) =>
             pattern.length === path.length &&
             pattern.every((part, index) => part === ":id" || part === path[index]),
     );
-    return match?.[1][method] ?? "unknown";
+    return { isKnownPath: match !== undefined, action: match?.[1][method] ?? "unknown" };
 }
 
 function outcomeFor(status) {
@@ -77,20 +78,21 @@ function writeDataPoint(env, action, outcome, userId, durationMs) {
     }
 }
 
-// Runs handle(caller) and records its result. handle sets caller.userId once identity
-// resolves, so it is known even when the request then fails or throws. A 405 is not a
-// domain operation and is not recorded. An exception is recorded and still propagates.
+// Runs handle(metricsContext) and records its result. handle sets metricsContext.userId
+// once identity resolves, so it is known even when the request then fails or throws. A
+// 405 on a known path is not a domain operation and is not recorded; on any other path it
+// means nothing matched. An exception is recorded and still propagates.
 // Workers clocks advance only on I/O, so the duration mostly reflects waits, not CPU.
 export async function measureOperation(request, env, segments, handle) {
-    const action = actionFor(request.method, segments);
-    const caller = { userId: "" };
+    const { isKnownPath, action } = operationFor(request.method, segments);
+    const metricsContext = { userId: "" };
     const started = Date.now();
     const record = (outcome) =>
-        writeDataPoint(env, action, outcome, caller.userId, Date.now() - started);
+        writeDataPoint(env, action, outcome, metricsContext.userId, Date.now() - started);
 
     let response;
     try {
-        response = await handle(caller);
+        response = await handle(metricsContext);
     } catch (err) {
         record("error");
         throw err;
@@ -98,6 +100,8 @@ export async function measureOperation(request, env, segments, handle) {
 
     if (response.status !== 405) {
         record(outcomeFor(response.status));
+    } else if (!isKnownPath) {
+        record("not_found");
     }
     return response;
 }

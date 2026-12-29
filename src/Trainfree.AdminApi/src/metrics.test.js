@@ -1,5 +1,5 @@
 import { env } from "cloudflare:test";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import worker from "./index.js";
 
 function metricsEnv(overrides = {}) {
@@ -40,6 +40,8 @@ async function createProgram(fakeEnv, name) {
 }
 
 describe("domain operation metrics", () => {
+    afterEach(() => vi.restoreAllMocks());
+
     it("records one data point for a successful operation", async () => {
         const fakeEnv = metricsEnv();
 
@@ -50,7 +52,7 @@ describe("domain operation metrics", () => {
 
     it("records the time spent handling the request in milliseconds", async () => {
         let now = 1000;
-        const clock = vi.spyOn(Date, "now").mockImplementation(() => now);
+        vi.spyOn(Date, "now").mockImplementation(() => now);
         const fakeEnv = identityEnv(503);
         fakeEnv.IDENTITY.fetch = async () => {
             now += 42;
@@ -58,7 +60,6 @@ describe("domain operation metrics", () => {
         };
 
         await worker.fetch(request("GET", "/api/programs"), fakeEnv);
-        clock.mockRestore();
 
         expect(dataPoints(fakeEnv)[0].doubles).toEqual([42]);
     });
@@ -189,6 +190,19 @@ describe("domain operation metrics", () => {
         expect(dataPoints(fakeEnv)).toEqual([expectedPoint("unknown", "not_found")]);
     });
 
+    // Deployed, an unmatched path falls through to the assets binding, which can answer
+    // a non-GET with 405.
+    it("records an unmatched request the assets binding answers 405 as unknown", async () => {
+        const fakeEnv = metricsEnv({
+            ASSETS: { fetch: async () => new Response(null, { status: 405 }) },
+        });
+
+        const response = await worker.fetch(request("POST", "/api/nope"), fakeEnv);
+
+        expect(response.status).toBe(405);
+        expect(dataPoints(fakeEnv)).toEqual([expectedPoint("unknown", "not_found")]);
+    });
+
     it.each([
         ["GET", "/api/version"],
         ["GET", "/api/me"],
@@ -224,6 +238,5 @@ describe("domain operation metrics", () => {
         expect(writeDataPoint).toHaveBeenCalledOnce();
         expect(response.status).toBe(200);
         expect(warn).toHaveBeenCalled();
-        warn.mockRestore();
     });
 });

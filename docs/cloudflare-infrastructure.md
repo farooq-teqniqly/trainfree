@@ -159,6 +159,10 @@ responses and static assets are not recorded.
 
 No names, email addresses or request bodies are written.
 
+**Unmatched requests:** filter on `unknown` to find them, not on the outcome. Once
+deployed, an unmatched `GET` falls through to the assets binding, which serves the app
+shell with `200`, so it records as `ok`.
+
 **Duration caveat:** Workers clocks advance only on I/O, so `double1` mostly reflects
 identity, D1 and R2 waits, not CPU time.
 

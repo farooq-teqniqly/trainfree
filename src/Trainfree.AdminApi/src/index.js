@@ -122,8 +122,8 @@ function handleVersion(request, env) {
 // the identity service's own 401/403, which are never folded into this one -- see spec's
 // "Non-Administrator identities are rejected with 403"). Returns the resolved identity
 // so route handlers that need it (e.g. createProgram's owner) don't re-check.
-async function enforceAdministrator(request, env, caller) {
-    const result = await enforceAuthenticated(request, env, caller);
+async function enforceAdministrator(request, env, metricsContext) {
+    const result = await enforceAuthenticated(request, env, metricsContext);
     if (result.response) {
         return result;
     }
@@ -136,14 +136,14 @@ async function enforceAdministrator(request, env, caller) {
 // Same as enforceAdministrator but admits any provisioned identity. Only for routes the
 // spec deliberately opens to the User role (GET /api/exercises/:id/image); the identity
 // service's own 401/403 are still relayed verbatim.
-// caller, when given, receives the resolved userId for metrics.
-async function enforceAuthenticated(request, env, caller) {
+// metricsContext, when given, receives the resolved userId for metrics.
+async function enforceAuthenticated(request, env, metricsContext) {
     const result = await checkIdentity(request, env);
     if (!result.ok) {
         return { response: new Response(null, { status: result.status }) };
     }
-    if (caller) {
-        caller.userId = result.identity.userId;
+    if (metricsContext) {
+        metricsContext.userId = result.identity.userId;
     }
     return { identity: result.identity };
 }
@@ -776,14 +776,14 @@ async function routePrograms(request, env, segments, identity) {
 
 // Every /api route except version and me. Kept as one function so fetch can measure all
 // of them in one place.
-async function routeData(request, env, segments, caller) {
+async function routeData(request, env, segments, metricsContext) {
     // The image read is the one data route open to the User role (the workout app
     // shows these images); every other route, including image PUT/DELETE, requires
     // Administrator.
     const isImageRead = request.method === "GET" && isExerciseImageRoute(segments);
     const enforcement = isImageRead
-        ? await enforceAuthenticated(request, env, caller)
-        : await enforceAdministrator(request, env, caller);
+        ? await enforceAuthenticated(request, env, metricsContext)
+        : await enforceAdministrator(request, env, metricsContext);
     if (enforcement.response) {
         return withCors(enforcement.response, request);
     }
@@ -832,8 +832,8 @@ export default {
             return notFoundOrAssets(request, env);
         }
 
-        return measureOperation(request, env, segments, (caller) =>
-            routeData(request, env, segments, caller),
+        return measureOperation(request, env, segments, (metricsContext) =>
+            routeData(request, env, segments, metricsContext),
         );
     },
 };
